@@ -801,6 +801,8 @@ class WebExporter(object):
                 return
 
         _telem = telemetry.copy()
+        # Only used by the MQTT exporter, no need to send this to every web client.
+        _telem.pop("rs41_raw", None)
 
         if "f_centre" in _telem:
             # We have an estimate of the sonde's centre frequency from the modem, use this in place of

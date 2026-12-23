@@ -427,7 +427,8 @@ class SondeDecoder(object):
             if self.save_decode_audio:
                 decode_cmd += f" tee {self.save_decode_audio_path} |"
 
-            decode_cmd += "./rs41mod --ptu2 --json --jsnsubfrm1 2>/dev/null"
+            # Raw frames are always requested, for the full field decoder (rs41_fields.py)
+            decode_cmd += "./rs41mod --ptu2 --json --jsnsubfrm1 --json_raw 2>/dev/null"
 
         elif self.sonde_type == "RS92":
             # Decoding a RS92 requires either an ephemeris or an almanac file.
@@ -972,7 +973,8 @@ class SondeDecoder(object):
                 _baud_rate,
             )
 
-            decode_cmd = f"./rs41mod --ptu2 --json --jsnsubfrm1 --softin -i {self.raw_file_option} {self.upload_raw_frame_option} 2>/dev/null"
+            # Raw frames are always requested, for the full field decoder (rs41_fields.py)
+            decode_cmd = f"./rs41mod --ptu2 --json --jsnsubfrm1 --json_raw --softin -i {self.raw_file_option} 2>/dev/null"
 
             # RS41s transmit pulsed beacons - average over the last 2 frames, and use a peak-hold
             demod_stats = FSKDemodStats(averaging_time=2.0, peak_hold=True)
@@ -1900,7 +1902,13 @@ class SondeDecoder(object):
                     _telemetry['rs41_subframe'] = _telemetry['rs41_calconf51x16']
                     _telemetry.pop('rs41_calconf51x16')
 
-
+            # RS41 raw frames are always provided by the decoder. Pass them on under a separate
+            # name, which only the MQTT exporter uses. 'rawfrm' is what gets uploaded to SondeHub,
+            # so keep that only if the user has enabled it.
+            if (self.sonde_type == "RS41") and ('rawfrm' in _telemetry):
+                _telemetry['rs41_raw'] = _telemetry['rawfrm']
+                if not self.upload_raw_frames:
+                    _telemetry.pop('rawfrm')
 
             # Grab a snapshot of modem statistics, if we are using an experimental decoder.
             if self.demod_stats is not None:

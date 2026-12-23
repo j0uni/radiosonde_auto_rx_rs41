@@ -5,6 +5,7 @@ on:
     branches:
       - 'master'
       - 'testing'
+      - 'rs41-full'
     tags:
       - 'v*'
   pull_request:

@@ -12,7 +12,8 @@ from queue import Queue
 # MINOR - New sonde type support, other fairly big changes that may result in telemetry or config file incompatability issus.
 # PATCH - Small changes, or minor feature additions.
 
-__version__ = "1.9.1"
+# Upstream version, plus the version of this fork.
+__version__ = "1.9.1+cuf.1"
 
 # Global Variables
 

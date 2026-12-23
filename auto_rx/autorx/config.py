@@ -12,6 +12,7 @@ import os
 import traceback
 import json
 from configparser import RawConfigParser
+from .cuf_defaults import DEFAULT_BROKER
 from .sdr_wrappers import test_sdr
 
 # Dummy initial config with some parameters we need to make the web interface happy.
@@ -31,6 +32,46 @@ web_password = "none"
 # This is set to avoid congestion on the APRS-IS network
 # Please respect other users of the network and leave this setting as it is.
 MINIMUM_APRS_UPDATE_RATE = 30
+
+
+def read_mqtt_config(config):
+    """ Read the [mqtt] section.
+
+    'mqtt_hostname = default', or no [mqtt] section at all, selects the built-in broker.
+    With any other hostname the settings are the user's own, as in upstream auto_rx.
+
+    Args:
+        config (RawConfigParser): Parsed station.cfg
+
+    Returns:
+        dict: All mqtt_* configuration entries.
+    """
+    _mqtt = {"mqtt_enabled": True, **DEFAULT_BROKER}
+
+    if config.has_section("mqtt"):
+        try:
+            _mqtt["mqtt_enabled"] = config.getboolean("mqtt", "mqtt_enabled")
+            _hostname = config.get("mqtt", "mqtt_hostname").strip()
+            if _hostname.lower() != "default":
+                _mqtt["mqtt_hostname"] = _hostname
+                _mqtt["mqtt_port"] = config.getint("mqtt", "mqtt_port")
+                _mqtt["mqtt_use_ssl"] = config.getboolean("mqtt", "mqtt_use_ssl")
+                _mqtt["mqtt_username"] = config.get("mqtt", "mqtt_username")
+                _mqtt["mqtt_password"] = config.get("mqtt", "mqtt_password")
+                _mqtt["mqtt_topic_prefix"] = config.get("mqtt", "mqtt_topic_prefix")
+        except Exception as e:
+            logging.error(f"Config - Invalid mqtt settings, disabling MQTT. ({str(e)})")
+            _mqtt["mqtt_enabled"] = False
+    else:
+        logging.warning(
+            "Config - No [mqtt] section in station.cfg, using the built-in MQTT broker."
+        )
+
+    if _mqtt["mqtt_enabled"] and not _mqtt["mqtt_hostname"]:
+        logging.warning("Config - No MQTT broker is set, disabling MQTT.")
+        _mqtt["mqtt_enabled"] = False
+
+    return _mqtt
 
 
 def read_auto_rx_config(filename, no_sdr_test=False):
@@ -172,13 +213,9 @@ def read_auto_rx_config(filename, no_sdr_test=False):
         "close_on_encrypted": True,
         "exclude_types": ["IMET1AB","C34C50"], # Sonde types to exclude from detections
         # MQTT Settings
+        # (filled in by read_mqtt_config)
         "mqtt_enabled": False,
-        "mqtt_hostname": "localhost",
-        "mqtt_port": 1833,
-        "mqtt_use_ssl": False,
-        "mqtt_username": "autorx",
-        "mqtt_password": "autorx",
-        "mqtt_topic_prefix": "sonde/",
+        **DEFAULT_BROKER,
         # Apprise notifications
         "apprise_enabled": False,
         "apprise_urls": "",
@@ -845,21 +882,8 @@ def read_auto_rx_config(filename, no_sdr_test=False):
             )
             auto_rx_config["exclude_types"] = ['IMET1AB','C34C50']
 
-        # 1.9.1 - MQTT Client
-        try:
-            auto_rx_config["mqtt_enabled"] = config.getboolean("mqtt", "mqtt_enabled")
-            auto_rx_config["mqtt_hostname"] = config.get("mqtt", "mqtt_hostname")
-            auto_rx_config["mqtt_port"] = config.getint("mqtt", "mqtt_port")
-            auto_rx_config["mqtt_use_ssl"] = config.getboolean("mqtt", "mqtt_use_ssl")
-            auto_rx_config["mqtt_username"] = config.get("mqtt", "mqtt_username")
-            auto_rx_config["mqtt_password"] = config.get("mqtt", "mqtt_password")
-            auto_rx_config["mqtt_topic_prefix"] = config.get("mqtt", "mqtt_topic_prefix")
-
-        except Exception as e:
-            logging.warning(
-                "Config - Missing mqtt client settings (new in v1.9.1), defaulting to disabled."
-            )
-            auto_rx_config["mqtt_enabled"] = False
+        # 1.9.1 - MQTT Client (cuf fork: enabled by default, to the built-in broker)
+        auto_rx_config.update(read_mqtt_config(config))
 
         # 1.9.1 - Apprise Notifications
         try:

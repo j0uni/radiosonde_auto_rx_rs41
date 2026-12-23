@@ -6,10 +6,12 @@
 #   Released under GNU GPL v3 or later
 #
 
+import base64
 import json
 import logging
 from queue import Empty, Queue
 from threading import Thread
+from .rs41_fields import RS41FieldDecoder
 from .sondehub import telem_to_sondehub_format
 
 
@@ -44,6 +46,9 @@ class MQTTClient(object):
         self.user_position = user_position
         self.user_antenna = user_antenna
 
+        # Only used from the queue processing thread.
+        self.rs41_decoder = RS41FieldDecoder()
+
         # MQTT is optional, so only load Paho when the exporter is enabled.
         import paho.mqtt.client as mqtt
 
@@ -56,6 +61,8 @@ class MQTTClient(object):
             self.mqtt_connection.tls_set()
 
         self.mqtt_connection.on_connect = self._on_connect
+        self.mqtt_connection.on_connect_fail = self._on_connect_fail
+        self.mqtt_connection.on_disconnect = self._on_disconnect
         self.mqtt_connection.connect_async(self.mqtt_hostname, self.mqtt_port)
         self.mqtt_connection.loop_start()
 
@@ -76,6 +83,33 @@ class MQTTClient(object):
         else:
             self.log_info(f"Connected to {self.mqtt_hostname}:{self.mqtt_port}")
 
+    def _on_connect_fail(self, client, userdata):
+        """Log a failed connection attempt (DNS, network or TLS). Paho keeps on trying."""
+        self.log_error(
+            f"Could not connect to {self.mqtt_hostname}:{self.mqtt_port}, retrying."
+        )
+
+    def _on_disconnect(self, client, userdata, flags, reason_code, properties):
+        """Log a lost connection. Paho reconnects automatically."""
+        if reason_code.is_failure:
+            self.log_error(f"Connection lost: {reason_code}")
+
+    def add_rs41_fields(self, telemetry, raw_frame):
+        """ Add the raw frame and all fields decoded from it to a SondeHub format dictionary.
+
+        Args:
+            telemetry (dict): Telemetry in SondeHub format. Modified in place.
+            raw_frame (str): RS41 frame as a hex string.
+        """
+        try:
+            telemetry["raw"] = base64.b64encode(bytes.fromhex(raw_frame)).decode()
+            _fields = self.rs41_decoder.decode(raw_frame)
+            if _fields:
+                telemetry["rs41"] = _fields
+        except Exception as exc:
+            # The normal telemetry is still good, so send at least that.
+            self.log_error(f"Could not decode RS41 raw frame: {exc}")
+
     def process_queue(self):
         """ Process packets from the input queue.
 
@@ -86,9 +120,12 @@ class MQTTClient(object):
 
         while self.input_processing_running:
             try:
-                telemetry = self.input_queue.get(timeout=0.5)
+                telemetry, raw_frame = self.input_queue.get(timeout=0.5)
             except Empty:
                 continue
+
+            if raw_frame:
+                self.add_rs41_fields(telemetry, raw_frame)
 
             try:
                 topic = self.mqtt_topic_prefix + telemetry["serial"]
@@ -121,9 +158,14 @@ class MQTTClient(object):
         # Add it to the queue if we are running.
         if self.input_processing_running:
             if _telem:
-                self.input_queue.put(_telem)
+                self.input_queue.put((_telem, telemetry.get("rs41_raw")))
         else:
             self.log_error("Processing not running, discarding.")
+
+    def update_station_position(self, lat, lon, alt):
+        """ Update the station position (GPSD). Ignored if we are not to publish a position. """
+        if self.user_position is not None:
+            self.user_position = (lat, lon, alt)
 
     def close(self):
         """ Shutdown processing thread. """

@@ -1109,6 +1109,26 @@ def main():
 
     # MQTT Client
     if config["mqtt_enabled"]:
+        # Follow the same setting as SondeHub: only publish the station position if the user allows it.
+        if config["habitat_upload_listener_position"] is False:
+            _mqtt_station_position = None
+        else:
+            _mqtt_station_position = (
+                config["station_lat"],
+                config["station_lon"],
+                config["station_alt"],
+            )
+
+        logging.info(
+            "MQTT - All received telemetry, with your callsign%s, will be sent to %s:%d. "
+            "Set mqtt_enabled = False in station.cfg to turn this off."
+            % (
+                "" if _mqtt_station_position is None else " and station position",
+                config["mqtt_hostname"],
+                config["mqtt_port"],
+            )
+        )
+
         _mqtt = MQTTClient(
             mqtt_hostname=config["mqtt_hostname"],
             mqtt_port=config["mqtt_port"],
@@ -1118,11 +1138,7 @@ def main():
             mqtt_topic_prefix=config["mqtt_topic_prefix"],
             user_callsign=config["habitat_uploader_callsign"],
             user_antenna=config["habitat_uploader_antenna"],
-            user_position=(
-                config["station_lat"],
-                config["station_lon"],
-                config["station_alt"],
-            )
+            user_position=_mqtt_station_position,
         )
 
         exporter_objects.append(_mqtt)

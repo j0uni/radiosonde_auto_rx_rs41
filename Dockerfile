@@ -90,6 +90,7 @@ EXPOSE 5000/tcp
 RUN apt-get update && \
   apt-get upgrade -y && \
   apt-get install -y --no-install-recommends \
+  ca-certificates \
   libatlas3-base \
   libatomic1 \
   libsamplerate0 \

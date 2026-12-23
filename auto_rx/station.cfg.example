@@ -449,12 +449,21 @@ nearby_landing_subject = Nearby Radiosonde Landing Detected - <id>
 ###############
 # MQTT CLIENT #
 ###############
-# Connect to a MQTT Broker and publish all received radiosonde telemetry
+# This version of auto_rx sends all received radiosonde telemetry to the MQTT broker of its
+# maintainer BY DEFAULT. This is in addition to SondeHub.
+# (If this release has no built-in broker address yet, 'default' means that MQTT stays off.)
+# What is sent:
+#   - the same data as to SondeHub, including your callsign and antenna description
+#   - your station position, if upload_listener_position (above) is True, which is the default
+#   - for RS41 sondes: the complete raw frame, and all fields decoded from it
+# To turn this off, set mqtt_enabled = False
 [mqtt]
-mqtt_enabled = False
+mqtt_enabled = True
 
-# Broker Hostname / Port
-mqtt_hostname = localhost
+# Broker Hostname
+# 'default' is the built-in broker. All settings below are then ignored.
+# To use your own broker, set the hostname and all of the settings below.
+mqtt_hostname = default
 mqtt_port = 1883
 
 # Set to True to enable SSL
